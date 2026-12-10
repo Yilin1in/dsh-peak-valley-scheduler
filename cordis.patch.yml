@@ -1,0 +1,25 @@
+# 本组合包向 Host profile 插入的插件行。
+#
+# 峰谷调度（peak-valley scheduler）。所有可调项都放在这里，用户无需改插件代码
+# 就能调整谷时窗口；插件页/面板里保存的设置会写进 $DSH_HOME/peak-valley/settings.json，
+# 并覆盖这里的默认值。
+- insert:
+    - id: peak-valley-scheduler
+      name: 'dsh-peak-valley-scheduler'
+      config:
+        # 时区：谷时窗口按这个 IANA 时区解释。
+        timeZone: 'Asia/Shanghai'
+        # 谷时窗口：每套可有多段，跨零点写法如 '23:00-07:00'。
+        windows:
+          working: ['12:01-13:50', '18:01-08:50']
+          holiday: ['00:00-23:59']
+        # 假期日历：mode 为 auto 时按 url 自动抓取（{year} 会替换成当年年份）。
+        calendar:
+          mode: auto
+          url: 'https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/{year}.json'
+        # 派发轮询间隔（秒）。
+        pollSeconds: 20
+        # 允许并发派发的会话数；同一会话永远串行。
+        maxConcurrent: 1
+        # 单条派发后等待会话回到空闲的最长秒数，超时标记为失败。
+        dispatchTimeoutSeconds: 1800

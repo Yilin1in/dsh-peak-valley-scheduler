@@ -1,0 +1,64 @@
+{
+  "name": "dsh-peak-valley-scheduler",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "峰谷调度：峰时把提示词暂存进等待队列，谷时自动派发执行（DeepSeek Harness 插件）",
+  "main": "index.js",
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    },
+    "./client": {
+      "default": "./client.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "scheduler",
+    "off-peak",
+    "peak-valley"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Yilin1in/dsh-peak-valley-scheduler.git"
+  },
+  "homepage": "https://github.com/Yilin1in/dsh-peak-valley-scheduler#readme",
+  "bugs": {
+    "url": "https://github.com/Yilin1in/dsh-peak-valley-scheduler/issues"
+  },
+  "engines": {
+    "dsh": "^0.2.2-rc.1",
+    "node": ">=22.19.0"
+  },
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-workspace"
+      ]
+    }
+  }
+}
