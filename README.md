@@ -3,9 +3,11 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![version](https://img.shields.io/badge/version-1.0.0-green)](package.json)
 [![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.2.2--rc.1-2563eb)](package.json)
-[![platform](https://img.shields.io/badge/platform-Web%20GUI-informational)](package.json)
+[![platform](https://img.shields.io/badge/platform-桌面/Web%20GUI-informational)](package.json)
 
-把 DeepSeek Harness 的提示词按 **「峰谷时段」** 调度：峰时发送只入队暂存，谷时自动逐条派发到对应会话。 适合把批量任务留到夜间/午间低谷时段跑，不用守在屏幕前等。
+把 DeepSeek Harness 的提示词按 **「峰谷时段」** 调度：
+
+峰时发送只入队暂存，谷时自动逐条派发到对应会话。 适合把批量任务留到夜间/午间低谷时段跑，不用守在屏幕前等。
 
 ## 它解决什么问题
 
