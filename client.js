@@ -25,11 +25,19 @@ window.__ModuleLoader__.load({
     const STALE_MS = 15000
     const TITLES = new Map()
 
-    /** Tiny JSON transport to the Host route registered by index.js. */
-    async function callApi(op, payload = {}) {
+    /**
+     * Tiny JSON transport to the Host route registered by index.js.
+     * 只有幂等操作才自动重试：`enqueue`/`remove`/`dispatchNow` 重试可能造成
+     * 重复入队或双发，网络抖动时应把结果交回调用方（enqueue 会回退到普通发送）。
+     */
+    const RETRY_SAFE_OPS = new Set(['state', 'setArmed', 'trace', 'clearFinished', 'calendarRefresh', 'config'])
+
+    async function callApi(op, payload = {}, options = {}) {
+      const retry = options.retry ?? RETRY_SAFE_OPS.has(op)
+      const attempts = retry ? 2 : 1
       let lastError = null
       // 宿主刚重载时连接可能短暂不可用：网络层失败自动重试一次，HTTP 业务错误不重试。
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
         let res = null
         try {
           res = await fetch(API_PATH, {
@@ -39,7 +47,7 @@ window.__ModuleLoader__.load({
           })
         } catch (error) {
           lastError = error
-          if (attempt === 0) {
+          if (attempt < attempts - 1) {
             await new Promise((resolve) => setTimeout(resolve, 400))
             continue
           }
@@ -670,22 +678,30 @@ window.__ModuleLoader__.load({
           'white-space:pre-wrap;word-break:break-word;'
         document.body.appendChild(probe)
         const slice = text.slice(0, LONG_TEXT_MEASURE_LIMIT)
-        const escapeHtml = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;')
-        const pillHtml = '<span style="display:inline-block;font-size:11px;line-height:16px;padding:0 7px;margin-left:3px;border-radius:999px;background:rgba(127,127,127,.16);">···</span>'
-        const fits = (count) => {
-          probe.innerHTML = escapeHtml(slice.slice(0, count).replace(/\s+$/, '')) + pillHtml
-          return probe.offsetHeight <= LONG_TEXT_LINE_HEIGHT * LONG_TEXT_LINES + 1
-        }
+        // 用文本节点而不是 innerHTML 拼测量内容：内容只当文字，永远不会被当成标签。
+        const textNode = document.createTextNode('')
+        const pillNode = document.createElement('span')
+        pillNode.style.cssText = 'display:inline-block;font-size:11px;line-height:16px;padding:0 7px;margin-left:3px;border-radius:999px;background:rgba(127,127,127,.16);'
+        pillNode.textContent = '···'
+        probe.appendChild(textNode)
+        probe.appendChild(pillNode)
         let nextCut = null
-        if (!fits(slice.length)) {
-          let lo = 1
-          let hi = slice.length
-          while (lo <= hi) {
-            const mid = (lo + hi) >> 1
-            if (fits(mid)) { nextCut = mid; lo = mid + 1 } else hi = mid - 1
+        try {
+          const fits = (count) => {
+            textNode.data = slice.slice(0, count).replace(/\s+$/, '')
+            return probe.offsetHeight <= LONG_TEXT_LINE_HEIGHT * LONG_TEXT_LINES + 1
           }
+          if (!fits(slice.length)) {
+            let lo = 1
+            let hi = slice.length
+            while (lo <= hi) {
+              const mid = (lo + hi) >> 1
+              if (fits(mid)) { nextCut = mid; lo = mid + 1 } else hi = mid - 1
+            }
+          }
+        } finally {
+          probe.remove()
         }
-        probe.remove()
         // 不要把代理对（emoji）切成半个字符。
         if (nextCut !== null && /[\uD800-\uDBFF]/.test(slice[nextCut - 1] ?? '')) nextCut -= 1
         if (nextCut !== cut) setCut(nextCut)
@@ -1022,6 +1038,8 @@ window.__ModuleLoader__.load({
       }, [])
       React.useEffect(() => {
         if (typeof document === 'undefined') return undefined
+        // 抽屉关着时不去碰根容器的内联样式，免得影响宿主或其他插件。
+        if (!open) return undefined
         // The frame owns the app grid. `[data-rightbar-col]` is only present while
         // that column renders, so fall back to the frame's own always-on data
         // attributes before giving up and reserving the width on <body>.
@@ -1069,8 +1087,8 @@ window.__ModuleLoader__.load({
       // Walk up until the object that actually owns `sendSession`; patching there
       // covers every instance of the shipped service class.
       const owner = findSendSessionOwner(conversation)
-      if (owner === null || typeof owner.sendSession !== 'function') return () => { trace('install', { ok: false, reason: 'no-owner' }) }
-      if (owner.__peakValleyPatched === true) return () => { trace('install', { ok: false, reason: 'already-patched' }) }
+      if (owner === null || typeof owner.sendSession !== 'function') return null
+      if (owner.__peakValleyPatched === true) return null
       const originalDescriptor = Object.getOwnPropertyDescriptor(owner, 'sendSession')
       const original = owner.sendSession
       const patched = function sendSession(session, text, attachmentIds, mode, signal, accept) {
@@ -1101,6 +1119,11 @@ window.__ModuleLoader__.load({
               error: state.error ?? null,
               ms: Math.round(performance.now() - startedAt),
             })
+            // 宿主不可达 / 状态未知时不要冒进：直接走原发送链路，别让用户等一次
+            // 注定失败的网络往返；提交已被取消也同样放行。
+            if (!state.ok || state.error !== null || signal?.aborted === true) {
+              return original.call(self, session, text, attachmentIds, mode, signal, accept)
+            }
             if (state.armed === false || state.window?.isValley === true) {
               return original.call(self, session, text, attachmentIds, mode, signal, accept)
             }
@@ -1130,6 +1153,8 @@ window.__ModuleLoader__.load({
       Object.defineProperty(owner, '__peakValleyPatched', { value: true, configurable: true })
       trace('install', { ok: true, owner: owner?.constructor?.name ?? 'unknown' })
       return () => {
+        // 标记也要清掉，否则插件停用后重新启用时新实例永远以为「已经打过补丁」。
+        if (owner.__peakValleyPatched === true) delete owner.__peakValleyPatched
         if (owner.sendSession !== patched) return
         if (originalDescriptor !== undefined) Object.defineProperty(owner, 'sendSession', originalDescriptor)
         else delete owner.sendSession
@@ -1152,11 +1177,16 @@ window.__ModuleLoader__.load({
         if (conversation !== undefined) {
           // Patch synchronously: an effect may not have run before the first
           // composer submit, and a service rebuild can drop the previous patch.
+          let unpatch = null
           const ensurePatched = () => {
             const owner = findSendSessionOwner(conversation)
             if (owner !== null && owner.__peakValleyPatched === true) return
             try {
-              installInterceptor(ctx, conversation)
+              const cleanup = installInterceptor(ctx, conversation)
+              if (typeof cleanup === 'function') {
+                if (typeof unpatch === 'function') unpatch()
+                unpatch = cleanup
+              }
             } catch (error) {
               trace('patchError', { message: String(error?.message ?? error) })
             }
@@ -1169,7 +1199,11 @@ window.__ModuleLoader__.load({
               if (attempts > 30) { if (typeof timer === 'function') timer(); return }
               ensurePatched()
             }, 1000)
-            return () => { if (typeof timer === 'function') timer() }
+            return () => {
+              if (typeof timer === 'function') timer()
+              // 停用/热重载时把原型还回去，别让已卸载模块的闭包继续劫持发送。
+              if (typeof unpatch === 'function') { unpatch(); unpatch = null }
+            }
           })
         }
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-peak-valley-scheduler",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "description": "峰谷调度：峰时把提示词暂存进等待队列，谷时自动派发执行（DeepSeek Harness 插件）",
   "main": "index.js",

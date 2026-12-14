@@ -2,8 +2,5 @@
   "meta": {
     "title": "Peak-Valley Scheduler",
     "description": "Queues prompts during peak hours and dispatches them automatically when the off-peak window opens."
-  },
-  "drawer": {
-    "open": "Queue"
   }
 }

@@ -9,7 +9,7 @@
 // The Client half (client.js) only decides whether a composer submission should
 // be intercepted and renders the dock/drawer; both sides talk over /peak-valley-scheduler/api.
 
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -61,9 +61,15 @@ function queuePath() {
 
 function writeAtomic(file, payload) {
   mkdirSync(dirname(file), { recursive: true })
-  const tmp = `${file}.${process.pid}.tmp`
-  writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
-  renameSync(tmp, file)
+  // 唯一后缀：并发写同一文件时各自的临时文件互不踩踏，失败也会被清掉。
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  try {
+    writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
+    renameSync(tmp, file)
+  } catch (error) {
+    try { rmSync(tmp, { force: true }) } catch { /* 清理失败也不影响原始错误 */ }
+    throw error
+  }
 }
 
 function readJsonFile(file, fallback) {
@@ -78,14 +84,39 @@ function readJsonFile(file, fallback) {
  * Load the persisted queue. A stale `dispatching` row (process died mid-send)
  * becomes `queued` again: at-least-once delivery is safer than silently losing
  * a prompt the user wrote.
+ *
+ * 文件可能被外部进程写坏（null、非对象、缺字段、超长文本），逐条校验并规范化，
+ * 避免一条坏数据让整个插件启动失败或把畸形载荷写进请求。
  */
 function loadQueue() {
   const stored = readJsonFile(queuePath(), undefined)
-  const items = Array.isArray(stored?.items) ? stored.items : []
-  for (const item of items) {
-    if (item?.status === 'dispatching') item.status = 'queued'
+  const raw = Array.isArray(stored?.items) ? stored.items : []
+  const out = []
+  for (const candidate of raw) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) continue
+    if (typeof candidate.id !== 'string' || candidate.id === '') continue
+    if (typeof candidate.sessionId !== 'string' || candidate.sessionId === '') continue
+    const text = asText(candidate.text)
+    if (text.trim() === '') continue
+    const status = normalizeStatus(candidate.status === 'dispatching' ? { status: 'queued' } : candidate)
+    out.push({
+      id: candidate.id.slice(0, 128),
+      sessionId: candidate.sessionId.slice(0, 256),
+      sessionTitle: typeof candidate.sessionTitle === 'string' && candidate.sessionTitle.trim() !== ''
+        ? asText(candidate.sessionTitle, 120)
+        : null,
+      text,
+      preview: previewOf(text),
+      createdAt: Number.isFinite(candidate.createdAt) ? candidate.createdAt : Date.now(),
+      status,
+      dispatchedAt: Number.isFinite(candidate.dispatchedAt) ? candidate.dispatchedAt : null,
+      finishedAt: Number.isFinite(candidate.finishedAt) ? candidate.finishedAt : null,
+      error: typeof candidate.error === 'string' ? asText(candidate.error, 500) : null,
+      attempts: Number.isInteger(candidate.attempts) && candidate.attempts >= 0 ? candidate.attempts : 0,
+      cancelled: candidate.cancelled === true,
+    })
   }
-  return items
+  return out.length > MAX_ITEMS ? out.slice(-MAX_ITEMS) : out
 }
 
 function previewOf(text) {
@@ -116,12 +147,19 @@ export function apply(ctx, config) {
   const settings = { ...DEFAULTS, ...(config ?? {}) }
   const items = loadQueue()
   const activeSessions = new Set()
+  /** 正在派发中的条目对象；用于拒绝「立即发送」对同一条的并发重入。 */
+  const inflightItems = new Set()
   let disposed = false
 
   const save = () => {
     // Trim in memory as well, so a long-running Host does not accumulate history
-    // beyond the 300 rows the file is allowed to keep.
-    if (items.length > MAX_ITEMS) items.splice(0, items.length - MAX_ITEMS)
+    // beyond the 300 rows the file is allowed to keep. 先删已完结的最旧记录，
+    // 绝不能在超限时把还在排队（queued）的提示词静默丢掉。
+    while (items.length > MAX_ITEMS) {
+      const finishedIndex = items.findIndex((row) => !isActive(row))
+      if (finishedIndex < 0) break
+      items.splice(finishedIndex, 1)
+    }
     writeAtomic(queuePath(), { version: 1, savedAt: Date.now(), items })
   }
 
@@ -192,6 +230,11 @@ export function apply(ctx, config) {
     if (text.trim() === '') throw new Error('文本为空，未加入队列')
     const sessionId = typeof input?.sessionId === 'string' ? input.sessionId : ''
     if (sessionId === '') throw new Error('缺少会话 id，未加入队列')
+    // 活跃条目达到上限时必须报错：否则 save() 会为了腾位置删掉排队中的提示词，
+    // 而客户端已经清空了输入框，等于静默丢消息。
+    if (items.filter((row) => isActive(row)).length >= MAX_ITEMS) {
+      throw new Error(`等待清单已满（最多 ${MAX_ITEMS} 条待发送），请稍后再试`)
+    }
     const item = {
       id: randomUUID(),
       sessionId,
@@ -266,7 +309,18 @@ export function apply(ctx, config) {
       if (calendar.mode !== undefined) next.mode = calendar.mode === 'manual' ? 'manual' : 'auto'
       if (calendar.url !== undefined) {
         if (typeof calendar.url !== 'string' || calendar.url.trim() === '') throw new Error('日历接口地址不能为空')
-        next.url = calendar.url.trim()
+        const candidateUrl = calendar.url.trim()
+        let parsedUrl = null
+        try {
+          parsedUrl = new URL(candidateUrl.replaceAll('{year}', '2026'))
+        } catch {
+          throw new Error('日历接口地址格式无效')
+        }
+        // 只允许 http(s)：file:/data: 之类会变成读取本机文件的通道，必须挡在门口。
+        if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+          throw new Error('日历接口仅支持 HTTP/HTTPS 地址')
+        }
+        next.url = candidateUrl
       }
       if (calendar.holidays !== undefined) next.holidays = normalizeDateList(calendar.holidays)
       if (calendar.workdays !== undefined) next.workdays = normalizeDateList(calendar.workdays)
@@ -288,15 +342,26 @@ export function apply(ctx, config) {
         calendar: settings.calendar,
         armed: settings.armed === true,
       })
-    } catch {
+    } catch (error) {
       // A read-only home must not break the panel; the in-memory value still applies.
+      traceEvent({ op: 'settings-save-error', message: describeError(error) })
     }
   }
 
   function restoreSettings() {
     const stored = readJsonFile(join(dataDir(), 'settings.json'), undefined)
-    if (stored === undefined || typeof stored !== 'object') return
-    if (typeof stored.timeZone === 'string' && stored.timeZone.trim() !== '') settings.timeZone = stored.timeZone
+    // 手工改坏的文件可能是 null / 数组，二者都不能当成设置对象读。
+    if (stored === null || stored === undefined || typeof stored !== 'object' || Array.isArray(stored)) return
+    if (typeof stored.timeZone === 'string' && stored.timeZone.trim() !== '') {
+      const timeZone = stored.timeZone.trim()
+      try {
+        // 非法时区会让之后每次 Intl.DateTimeFormat 调用都抛 RangeError，先在这里筛掉。
+        new Intl.DateTimeFormat('en-GB', { timeZone }).format(new Date())
+        settings.timeZone = timeZone
+      } catch {
+        // 保留默认时区
+      }
+    }
     if (stored.windows && typeof stored.windows === 'object') {
       const schedule = normalizeSchedule(stored)
       settings.windows = schedule.windows
@@ -327,6 +392,7 @@ export function apply(ctx, config) {
     item.error = null
     save()
     activeSessions.add(item.sessionId)
+    inflightItems.add(item)
     try {
       const timeout = Math.max(30, Number(settings.dispatchTimeoutSeconds) || DEFAULTS.dispatchTimeoutSeconds) * 1000
       await ctx.sessionController.prompt(
@@ -351,6 +417,7 @@ export function apply(ctx, config) {
         item.status = 'cancelled'
         item.error = null
       }
+      inflightItems.delete(item)
       activeSessions.delete(item.sessionId)
       save()
     }
@@ -371,16 +438,29 @@ export function apply(ctx, config) {
   /** Keep the diagnostic log bounded: one generation of 4 MB is enough for debugging. */
   function rotateTraceLog() {
     try {
-      if (statSync(tracePath()).size > 4 * 1024 * 1024) renameSync(tracePath(), `${tracePath()}.1`)
+      if (statSync(tracePath()).size <= 4 * 1024 * 1024) return
+      // Windows 上 rename 到已存在的文件会失败，先删旧文件再轮转。
+      try { rmSync(`${tracePath()}.1`, { force: true }) } catch { /* ignore */ }
+      renameSync(tracePath(), `${tracePath()}.1`)
     } catch {
       // No log yet (or no permission) — nothing to rotate.
     }
   }
 
+  let traceWrites = 0
+  const MAX_TRACE_ENTRY_BYTES = 2048
+
   function traceEvent(entry) {
     try {
-      const line = `${new Date().toISOString()} ${JSON.stringify(entry)}\n`
-      appendFileSync(tracePath(), line, 'utf8')
+      let text = JSON.stringify(entry)
+      if (typeof text !== 'string' || text === '') text = String(entry)
+      // 外部可通过 op:'trace' 写日志；单条超过 2KB 就截断，防止日志被灌爆。
+      if (Buffer.byteLength(text, 'utf8') > MAX_TRACE_ENTRY_BYTES) {
+        text = `${text.slice(0, MAX_TRACE_ENTRY_BYTES)}…(truncated)`
+      }
+      appendFileSync(tracePath(), `${new Date().toISOString()} ${text}\n`, 'utf8')
+      traceWrites += 1
+      if (traceWrites % 128 === 0) rotateTraceLog()
     } catch {
       // tracing must never break the request
     }
@@ -447,6 +527,7 @@ export function apply(ctx, config) {
 
   let calendarRefreshing = null
   let lastCalendarAttempt = 0
+  const CALENDAR_MAX_BYTES = 512 * 1024
 
   /** 自动抓取假期日历；失败只记 lastError，不影响手动配置。 */
   async function refreshCalendar(reason) {
@@ -455,27 +536,38 @@ export function apply(ctx, config) {
     if (calendarRefreshing !== null) return calendarRefreshing
     lastCalendarAttempt = Date.now()
     calendarRefreshing = (async () => {
-      const year = dateKey(settings.timeZone).slice(0, 4)
-      const candidates = calendarCandidates(calendar.url, year)
-      let lastError = null
-      for (const url of candidates) {
-        try {
-          const response = await fetch(url, { signal: AbortSignal.timeout(15000) })
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-          const parsed = parseCalendarPayload(await response.json(), year)
-          if (parsed.holidays.length === 0 && parsed.workdays.length === 0) throw new Error('返回数据里没有假期信息')
-          settings.calendar = { ...normalizeSchedule(settings).calendar, ...parsed, updatedAt: Date.now(), lastError: null }
-          saveSettings()
-          traceEvent({ phase: 'calendar', ok: true, reason, holidays: parsed.holidays.length, workdays: parsed.workdays.length, url })
-          return true
-        } catch (error) {
-          lastError = error
+      try {
+        const year = dateKey(settings.timeZone).slice(0, 4)
+        const candidates = calendarCandidates(calendar.url, year)
+        let lastError = null
+        for (const url of candidates) {
+          try {
+            const response = await fetch(url, { signal: AbortSignal.timeout(15000) })
+            if (!response.ok) throw new Error(`HTTP ${response.status}`)
+            const declared = Number(response.headers.get('content-length'))
+            if (Number.isFinite(declared) && declared > CALENDAR_MAX_BYTES) throw new Error('日历响应体过大')
+            const rawText = await response.text()
+            // 远程数据源不可信：超过 512KB 直接放弃，避免一个大响应吃满内存。
+            if (rawText.length > CALENDAR_MAX_BYTES) throw new Error('日历响应体过大')
+            const parsed = parseCalendarPayload(JSON.parse(rawText), year)
+            if (parsed.holidays.length === 0 && parsed.workdays.length === 0) throw new Error('返回数据里没有假期信息')
+            settings.calendar = { ...normalizeSchedule(settings).calendar, ...parsed, updatedAt: Date.now(), lastError: null }
+            saveSettings()
+            traceEvent({ phase: 'calendar', ok: true, reason, holidays: parsed.holidays.length, workdays: parsed.workdays.length, url })
+            return true
+          } catch (error) {
+            lastError = error
+          }
         }
+        settings.calendar = { ...normalizeSchedule(settings).calendar, lastError: describeError(lastError) }
+        saveSettings()
+        traceEvent({ phase: 'calendar', ok: false, reason, error: describeError(lastError), url: candidates[0] })
+        return false
+      } finally {
+        // 不复位的话，第一次抓取结束后手动刷新、改配置、6 小时周期刷新都会永远
+        // 拿到这个已经结束的 Promise，日历再也不会更新。
+        calendarRefreshing = null
       }
-      settings.calendar = { ...normalizeSchedule(settings).calendar, lastError: describeError(lastError) }
-      saveSettings()
-      traceEvent({ phase: 'calendar', ok: false, reason, error: describeError(lastError), url: candidates[0] })
-      return false
     })()
     return calendarRefreshing
   }
@@ -513,7 +605,8 @@ export function apply(ctx, config) {
     if (flushing || disposed) return
     flushing = true
     try {
-      while (!disposed) {
+      // 用户中途重新打开调度就别再冲刷了：否则后面的消息会绕过节流继续直发。
+      while (!disposed && settings.armed === false) {
         const next = items.find((item) => normalizeStatus(item) === 'queued' && !activeSessions.has(item.sessionId))
         if (next === undefined) break
         await dispatchItem(next)
@@ -532,12 +625,16 @@ export function apply(ctx, config) {
     let size = 0
     for await (const chunk of req) {
       size += chunk.length
-      if (size > 1_000_000) throw new Error('请求体过大')
+      if (size > 1_000_000) {
+        // 已经收下的流要主动断开，别让对端继续往一个没人要的请求里灌数据。
+        try { req.destroy() } catch { /* ignore */ }
+        throw new Error('请求体过大')
+      }
       chunks.push(chunk)
     }
     if (chunks.length === 0) return {}
     const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    if (parsed === null || typeof parsed !== 'object') throw new Error('请求体必须是 JSON 对象')
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('请求体必须是 JSON 对象')
     return parsed
   }
 
@@ -551,15 +648,35 @@ export function apply(ctx, config) {
     res.end(body)
   }
 
-  /** Only this GUI origin (loopback aliases included) may call the route. */
+  /** Only the local DSH GUI may call the route. */
   function originAllowed(req) {
+    const isLoopbackHost = (host) => host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
+    let expectedUrl = null
+    try { expectedUrl = new URL(ctx.webServer.getOrigin()) } catch { /* keep null */ }
+
+    // DNS Rebinding：evil.com 解析到 127.0.0.1 时 Origin 可能是空的，但 Host 会露馅。
+    const hostHeader = req.headers.host
+    if (typeof hostHeader === 'string' && hostHeader !== '') {
+      let requestHost = null
+      try { requestHost = new URL(`http://${hostHeader}`) } catch { return false }
+      if (!isLoopbackHost(requestHost.hostname)) return false
+      if (expectedUrl !== null && requestHost.port !== '' && requestHost.port !== expectedUrl.port) return false
+    }
+
+    // 浏览器若明确告知跨站，直接拒绝；缺失该头（老工具/脚本）不阻断。
+    const fetchSite = req.headers['sec-fetch-site']
+    if (typeof fetchSite === 'string' && fetchSite !== 'same-origin' && fetchSite !== 'none') return false
+
     const origin = req.headers.origin
     if (typeof origin !== 'string' || origin === '') return true
     try {
       const expected = ctx.webServer.getOrigin()
       if (origin === expected) return true
-      const host = new URL(origin).hostname
-      return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
+      const parsed = new URL(origin)
+      if (!isLoopbackHost(parsed.hostname)) return false
+      // 同机其他端口（如 localhost:3000 的本地预览页）也必须挡住，不能只看 hostname。
+      if (expectedUrl !== null && (parsed.protocol !== expectedUrl.protocol || parsed.port !== expectedUrl.port)) return false
+      return true
     } catch {
       return false
     }
@@ -575,6 +692,12 @@ export function apply(ctx, config) {
     let payload = {}
     try {
       if (method === 'POST') {
+        // no-cors 简单请求只能发 text/plain；强制 JSON 才能把这类跨站写请求挡在门外。
+        const contentType = String(req.headers['content-type'] ?? '').toLowerCase()
+        if (!contentType.startsWith('application/json')) {
+          sendJson(res, { ok: false, error: 'content-type must be application/json' }, 415)
+          return
+        }
         payload = await readBody(req)
         op = typeof payload.op === 'string' ? payload.op : 'state'
       } else if (method !== 'GET') {
@@ -606,13 +729,15 @@ export function apply(ctx, config) {
         case 'dispatchNow': {
           const item = items.find((row) => row.id === payload.id)
           if (item === undefined) throw new Error('队列里没有这条记录')
-          if (item.status === 'dispatching') throw new Error('这条正在派发中')
+          if (item.status === 'dispatching' || inflightItems.has(item)) throw new Error('这条正在派发中')
+          // 同一会话必须保持串行：别的条目还在派发时，这条先排队等下一次。
+          if (activeSessions.has(item.sessionId)) throw new Error('该会话当前已有消息正在派发，请稍候')
           item.status = 'queued'
           item.cancelled = false
           save()
           traceEvent({ op: 'dispatchNow', id: item.id })
           // 用户点的「立即发送」是显式动作：不等谷时窗口，直接派发。
-          void dispatchItem(item)
+          void dispatchItem(item).catch(() => {})
           sendJson(res, { ok: true, state: stateForClient() })
           return
         }
@@ -654,14 +779,25 @@ export function apply(ctx, config) {
     } catch (error) {
       const message = typeof error?.message === 'string' ? error.message : String(error)
       traceEvent({ op: 'op-error', requestOp: op, message })
-      sendJson(res, { ok: false, error: message }, 400)
+      // fs 等系统异常自带 code 和本机绝对路径，对外只给脱敏提示；业务校验错误照常返回。
+      const internal = typeof error?.code === 'string'
+      sendJson(res, { ok: false, error: internal ? '服务器内部错误，请查看宿主日志' : message }, internal ? 500 : 400)
     }
   }
 
   restoreSettings()
   rotateTraceLog()
 
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: ROUTE, handler: handle }))
+  ctx.effect(() => {
+    try {
+      return ctx.webServer.register({ kind: 'exact', path: ROUTE, handler: handle })
+    } catch (error) {
+      // 热重载时旧 Fiber 可能还没释放路由；这里吞掉重复注册异常，
+      // 否则 effect 同步抛错会让整个插件 Fiber 失败，连定时派发都起不来。
+      traceEvent({ op: 'route-register-error', message: describeError(error) })
+      return () => {}
+    }
+  })
 
   const pollMs = Math.max(5, Number(settings.pollSeconds) || DEFAULTS.pollSeconds) * 1000
   ctx.effect(() => ctx.setInterval(() => {

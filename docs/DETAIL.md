@@ -109,3 +109,13 @@ plugin/
 - 客户端 `callApi` 对网络层失败自动重试一次（400ms），仍失败才提示「宿主未响应」；操作失败后会强制回读宿主状态，提示 6 秒后自动消失。
 - 宿主把每个失败操作以 `{"op":"op-error",...}` 写进 `trace.log`，删除操作也会记录。
 
+## 安全加固（2026-12-14，对应 Gemini 审阅）
+
+- **接口鉴权**：`originAllowed` 依次校验 `Host` 必须是回环且端口等于 `webServer.getOrigin()` 的端口、`Sec-Fetch-Site` 只能是 `same-origin` / `none`、`Origin` 必须与期望来源同源（无 Origin 的旧客户端才退回「回环主机名」判断）；POST 要求 `content-type: application/json`（返回 415），堵住 `no-cors` 的跨站写。
+- **输入限制**：请求体超过 1 MB 先 `req.destroy()` 再报错；远程日历响应超过 512 KB 拒绝；`calendar.url` 只接受 http/https（`{year}` 先替换再 `new URL` 校验，防 SSRF / file 协议）。
+- **持久化健壮性**：`settings.json` 为 `null` / 数组时按空处理；`queue.json` 逐条校验结构，非法行丢弃、字段截断、`dispatching` 落盘态回到 `queued`；`save()` 只在超出上限时丢弃**非活跃**的最旧历史，队列满时 `enqueue` 明确报错而不是静默丢消息；`writeAtomic` 使用随机临时名，失败清理临时文件。
+- **派发正确性**：`inflightItems` 拦截「立即发送」对同一条在途记录的重入；同会话仍走 `activeSessions` 串行；`flushQueued` 尊重关闭开关；`refreshCalendar` 用 `finally` 释放重入锁（此前首次抓取后会永久失去日历刷新）。
+- **窗口排序**：`rangesFor` 按开始时间排序，乱序配置下 `nextStart` 也能取到最近的下一段。
+- **信息暴露**：带 `code` 的内部错误只回「服务器内部错误，请查看宿主日志」，细节留在 `trace.log`；`trace` 单条上限 2 KB 并在 128 条后轮转。
+- **客户端**：`enqueue` 等非幂等操作不再自动重试；宿主不可达或提交已被取消时直接走原发送；插件停用/热重载时还原原型（含 `__peakValleyPatched` 标记），避免重复补丁或残留闭包。
+

@@ -1,7 +1,7 @@
 # 峰谷调度 · Peak-Valley Scheduler
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-1.0.0-green)](package.json)
+[![version](https://img.shields.io/badge/version-1.0.1-green)](package.json)
 [![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.2.2--rc.1-2563eb)](package.json)
 [![platform](https://img.shields.io/badge/platform-桌面/Web%20GUI-informational)](package.json)
 
@@ -87,6 +87,13 @@ github:Yilin1in/dsh-peak-valley-scheduler
 - 只在 **桌面/Web GUI** 的会话里生效（CLI 不受影响）；峰谷按**运行 DSH 的宿主机器**的时钟与 `timeZone` 判定，与浏览器时区无关。
 - 宿主未响应（插件没加载、接口不通）时发送走原路，绝不吞掉你的提示词。
 - 派发失败（会话被删等）在清单里标红显示原因，可「立即发送」重试或删除；峰时点「立即发送」会跳过调度直接送出。
+
+## 安全
+
+- 插件只在本机暴露一条 HTTP 接口：校验 `Origin` / `Host` / 端口必须是回环地址，并拒绝非 same-origin 的跨站请求（`Sec-Fetch-Site`）；POST 只接受 `application/json`，挡住浏览器 `no-cors` 的跨站写入。
+- 请求体上限 1 MB，远程日历响应上限 512 KB，超出直接拒绝。
+- 提示词按**明文**保存在 `$DSH_HOME/peak-valley/queue.json`（与宿主本地会话数据同级）；不要把该文件或目录分享给别人，删除该目录即可清空。
+- 接口出错只返回通用提示，完整堆栈只写进 `trace.log`，不会把本机路径回传给页面。
 
 ## 排错
 
