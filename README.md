@@ -1,5 +1,7 @@
 # 峰谷调度 · Peak-Valley Scheduler
 
+**简体中文** | [English](README.en.md)
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![version](https://img.shields.io/badge/version-1.1.0-green)](package.json)
 [![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.3-2563eb)](package.json)
