@@ -1,6 +1,6 @@
 {
   "name": "dsh-peak-valley-scheduler",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "type": "module",
   "description": "峰谷调度：峰时把提示词暂存进等待队列，谷时自动派发执行（DeepSeek Harness 插件）",
   "main": "index.js",
@@ -25,6 +25,7 @@
     "locale",
     "docs",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "keywords": [
@@ -44,8 +45,8 @@
     "url": "https://github.com/Yilin1in/dsh-peak-valley-scheduler/issues"
   },
   "engines": {
-    "dsh": "^0.2.2-rc.1",
-    "node": ">=22.19.0"
+    "dsh": "^0.3.0-rc.3",
+    "node": "^24.22.3 || >=26.13.1"
   },
   "license": "MIT",
   "dsh": {

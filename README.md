@@ -1,8 +1,8 @@
 # 峰谷调度 · Peak-Valley Scheduler
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-1.0.1-green)](package.json)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.2.2--rc.1-2563eb)](package.json)
+[![version](https://img.shields.io/badge/version-1.1.0-green)](package.json)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.3-2563eb)](package.json)
 [![platform](https://img.shields.io/badge/platform-桌面/Web%20GUI-informational)](package.json)
 
 把 DeepSeek Harness 的提示词按 **「峰谷时段」** 调度：
@@ -19,7 +19,9 @@
 
 ## 快速开始
 
-要求：DeepSeek Harness `^0.2.2-rc.1`，Node.js `>=22.19.0`（Desktop 自带运行时即可）。
+要求：DeepSeek Harness `^0.3.0-rc.3`，Node.js `^24.22.3 || >=26.13.1`（Desktop 自带运行时即可）。
+
+> 从 1.0.x 升级：1.1.0 起只支持 DSH 0.3.0-rc.3 及以上。如果你的 DSH 仍是 0.2.2 系列，请继续使用 [v1.0.1](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.0.1)。在插件页重新安装本插件（或把 profile 里的旧手装目录换成 `dsh plugin add github:...#v1.1.0`）即可，已保存的队列和设置不受影响。
 
 **① 安装**：侧边栏打开 **插件** 页 → 添加插件 → 输入：
 
