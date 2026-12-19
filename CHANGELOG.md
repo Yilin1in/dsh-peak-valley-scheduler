@@ -11,6 +11,7 @@
   - 客户端 `conversation` 服务与 `sendSession(session, text, attachmentIds, mode, signal, accept)` 签名未变，峰时入队拦截点照常工作。
   - `conversation.composer.dock`、`shell.overlay` 槽位仍在；React 19.3 下组件未使用任何已移除的 API（无 `defaultProps`/`findDOMNode`/无参 `useRef` 等）。
 - 安装方式同步为新版的 bundle 解析规则：`dsh plugin add github:Yilin1in/dsh-peak-valley-scheduler#v1.1.0`（或在插件页按 `github:Yilin1in/dsh-peak-valley-scheduler` 安装）。
+- 同步发布到 npm：`dsh-peak-valley-scheduler@1.1.0`（预构建产物，`dsh plugin add dsh-peak-valley-scheduler` 即可安装，无需构建授权）。
 
 ## 1.0.1
 
