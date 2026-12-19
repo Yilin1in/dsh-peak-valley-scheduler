@@ -51,8 +51,6 @@ dsh plugin --profile desktop add dsh-peak-valley-scheduler
 目前峰时 · 下段谷时（2 小时 20 分后）· 到点后自动发送   [关闭调度]
 ```
 
-> Manual installation (offline / development) is also possible: copy the whole repository folder to `C:\Users\<you>\.dsh\profiles\desktop\node_modules\dsh-peak-valley-scheduler\`, append the insert block from [cordis.patch.yml](cordis.patch.yml) to the end of the profile's `cordis.patch.yml`, then restart.
-
 ## Usage
 
 | Where | What it does |
