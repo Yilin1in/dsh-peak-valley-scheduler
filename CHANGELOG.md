@@ -1,5 +1,19 @@
 # 更新日志
 
+## 1.2.0 — 2026-12-27
+
+适配 DeepSeek Harness **0.4.0-rc.1**，**不再支持 0.3.x**（仍在使用 0.3.x 请留在 v1.1.0，0.2.2 系列请用 v1.0.1）。
+
+- `engines.dsh` 从 `^0.3.0-rc.3` 改为 `^0.4.0-rc.1`；`engines.node` 保持 `^24.22.3 || >=26.13.1`（0.4.0-rc.1 的要求未变）。
+- 跟进 0.4.0 的 `cordis-std-timer` 迁移：定时器服务名从 `timer` 改为 `std:timer`，`ctx.timer` 已移除。
+  - 宿主侧：`plugin/index.js` 的 `export const inject = ['webServer', 'sessionController', 'std:timer']`。
+  - 客户端：`plugin/client.js` 的 `inject: ['slots', 'conversation', 'std:timer', 'uiWorkspace']`。
+  - 代码里使用的 `ctx.setInterval(...)` 等混入 helper 名字未变，只是注入的键要改；这是 1.1.0 在 0.4.0-rc.1 上停用的原因。
+- 按 0.4.0 升级指南（v0.3.0-rc.3、v0.3.0-rc.4、v0.4.0-alpha.1、v0.4.0-alpha.2、v0.4.0-alpha.3 各节）逐项核对，其余变更与本插件无关：
+  - 宿主 `sessionController.prompt`、`webServer.register` 契约未变，HTTP 路由 `/peak-valley-scheduler/api` 无需改动。
+  - 客户端 `conversation` 的 `sendSession(session, text, attachmentIds, mode, signal, accept)` 签名未变；`conversation.composer.dock`、`shell.overlay` 槽位仍在；`uiWorkspace.openSession` 仍在（`renameWorkspace` 移除不影响本插件）。
+  - 未使用 `agentLoop.create`、`agentCarrier`、transcript 宽度变量等被改动的 API。
+
 ## 1.1.0 — 2026-12-17
 
 适配 DeepSeek Harness **0.3.0-rc.3**，**不再支持 0.2.x**（仍在使用 0.2.2 系列请留在 v1.0.1）。

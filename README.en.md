@@ -3,9 +3,9 @@
 [简体中文](README.md) | **English**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-1.1.0-green)](package.json)
+[![version](https://img.shields.io/badge/version-1.2.0-green)](package.json)
 [![npm](https://img.shields.io/npm/v/dsh-peak-valley-scheduler?color=cb3837)](https://www.npmjs.com/package/dsh-peak-valley-scheduler)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.3-2563eb)](package.json)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.4.0--rc.1-2563eb)](package.json)
 [![platform](https://img.shields.io/badge/platform-Desktop%2FWeb%20GUI-informational)](package.json)
 [![Awesome DSH Plugin](https://img.shields.io/badge/awesome-DSH%20Plugin-2563eb)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
 
@@ -23,9 +23,9 @@ during peak hours, sending a prompt only stages it in a queue; when an off-peak 
 
 ## Quick start
 
-Requirements: DeepSeek Harness `^0.3.0-rc.3`, Node.js `^24.22.3 || >=26.13.1` (the runtime bundled with DSH Desktop is enough).
+Requirements: DeepSeek Harness `^0.4.0-rc.1`, Node.js `^24.22.3 || >=26.13.1` (the runtime bundled with DSH Desktop is enough).
 
-> Upgrading from 1.0.x: version 1.1.0 only supports DSH 0.3.0-rc.3 and later. If your DSH is still on the 0.2.2 line, keep using [v1.0.1](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.0.1). To upgrade, reinstall this plugin from the Plugins page (or run `dsh plugin --profile desktop add dsh-peak-valley-scheduler`). Saved queues and settings are preserved.
+> Upgrading from an older version: 1.2.0 only supports DSH 0.4.0-rc.1 and later (0.4.0 renamed the timer service to `std:timer`, so older builds are rejected as incompatible). On the 0.3.x line keep using [v1.1.0](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.1.0); on 0.2.2 use [v1.0.1](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.0.1). Install/update to 1.2.0 from the Plugins page; saved queues and settings are preserved.
 
 **① Install**: open the **Plugins** page in the sidebar → Add plugin → enter the npm package name:
 

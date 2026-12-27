@@ -1162,7 +1162,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'conversation', 'timer', 'uiWorkspace'],
+      inject: ['slots', 'conversation', 'std:timer', 'uiWorkspace'],
       apply(ctx) {
         rootContext = ctx
         const conversation = ctx.conversation ?? ctx.get('conversation')

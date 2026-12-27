@@ -3,9 +3,9 @@
 **简体中文** | [English](README.en.md)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![version](https://img.shields.io/badge/version-1.1.0-green)](package.json)
+[![version](https://img.shields.io/badge/version-1.2.0-green)](package.json)
 [![npm](https://img.shields.io/npm/v/dsh-peak-valley-scheduler?color=cb3837)](https://www.npmjs.com/package/dsh-peak-valley-scheduler)
-[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.3.0--rc.3-2563eb)](package.json)
+[![DSH](https://img.shields.io/badge/DeepSeek%20Harness-%5E0.4.0--rc.1-2563eb)](package.json)
 [![platform](https://img.shields.io/badge/platform-桌面/Web%20GUI-informational)](package.json)
 [![Awesome DSH Plugin](https://img.shields.io/badge/awesome-DSH%20Plugin-2563eb)](https://github.com/awesome-dsh-plugin/awesome-dsh-plugin)
 
@@ -23,9 +23,9 @@
 
 ## 快速开始
 
-要求：DeepSeek Harness `^0.3.0-rc.3`，Node.js `^24.22.3 || >=26.13.1`（Desktop 自带运行时即可）。
+要求：DeepSeek Harness `^0.4.0-rc.1`，Node.js `^24.22.3 || >=26.13.1`（Desktop 自带运行时即可）。
 
-> 从 1.0.x 升级：1.1.0 起只支持 DSH 0.3.0-rc.3 及以上。如果你的 DSH 仍是 0.2.2 系列，请继续使用 [v1.0.1](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.0.1)。在插件页重新安装本插件（或命令行 `dsh plugin --profile desktop add dsh-peak-valley-scheduler`）即可，已保存的队列和设置不受影响。
+> 从旧版本升级：1.2.0 起只支持 DSH 0.4.0-rc.1 及以上（0.4.0 把定时器服务改名为 `std:timer`，旧版插件会被判定不兼容）。仍在使用 0.3.x 请用 [v1.1.0](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.1.0)，0.2.2 系列请用 [v1.0.1](https://github.com/Yilin1in/dsh-peak-valley-scheduler/tree/v1.0.1)。在插件页安装/更新到 1.2.0 即可，已保存的队列和设置不受影响。
 
 **① 安装**：侧边栏打开 **插件** 页 → 添加插件 → 输入 npm 包名：
 

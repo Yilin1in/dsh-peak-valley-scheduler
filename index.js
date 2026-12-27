@@ -35,7 +35,7 @@ const MAX_TEXT_CHARS = 20000
  * Without this the loader calls apply() first and reading `ctx.webServer`
  * throws, which leaves the fiber in the `failed` phase and drops the route.
  */
-export const inject = ['webServer', 'sessionController', 'timer']
+export const inject = ['webServer', 'sessionController', 'std:timer']
 
 /** Host-side defaults; every key can be overridden by the bundle patch. */
 const DEFAULTS = Object.freeze({
